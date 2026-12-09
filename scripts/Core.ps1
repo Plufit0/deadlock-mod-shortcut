@@ -135,6 +135,364 @@ function Get-ScaledButtonImage {
     }
 }
 
+function Show-ModernFolderBrowserDialog {
+    param(
+        [string]$Title = '',
+        [string]$InitialDirectory = '',
+        [System.Windows.Forms.IWin32Window]$Owner = $null
+    )
+
+    if (-not ([System.Management.Automation.PSTypeName]'DeadlockModFolderDialog').Type) {
+        Add-Type -Language CSharp @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class DeadlockModFolderDialog {
+    [ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")]
+    private class FileOpenDialogCom { }
+
+    [ComImport, Guid("D57C7288-D4AD-4768-BE02-9D969532D960"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IFileOpenDialog {
+        [PreserveSig] int Show(IntPtr hwndOwner);
+        void _s01(); void _s02(); void _s03(); void _s04(); void _s05();
+        void SetOptions(uint fos);
+        void GetOptions(out uint pfos);
+        void _s08();
+        void SetFolder(IShellItem psi);
+        void _s10(); void _s11(); void _s12(); void _s13();
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+        void _s15(); void _s16();
+        void GetResult(out IShellItem ppsi);
+        void _s18(); void _s19(); void _s20(); void _s21(); void _s22(); void _s23();
+        void _s24(); void _s25();
+    }
+
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItem {
+        void _s01(); void _s02();
+        void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
+        void _s04(); void _s05();
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHCreateItemFromParsingName(
+        string pszPath, IntPtr pbc, ref Guid riid, out IShellItem ppv);
+
+    public static bool TestDialogSetup(string title, string initialDirectory) {
+        IFileOpenDialog dlg = (IFileOpenDialog)new FileOpenDialogCom();
+        IShellItem folderItem = null;
+        try {
+            uint options;
+            dlg.GetOptions(out options);
+            dlg.SetOptions(options | 0x00000020u | 0x00000040u | 0x00000800u | 0x00000008u);
+            if (!string.IsNullOrEmpty(title)) {
+                dlg.SetTitle(title);
+            }
+            if (!string.IsNullOrEmpty(initialDirectory) && System.IO.Directory.Exists(initialDirectory)) {
+                Guid itemGuid = typeof(IShellItem).GUID;
+                if (SHCreateItemFromParsingName(initialDirectory, IntPtr.Zero, ref itemGuid, out folderItem) == 0 && folderItem != null) {
+                    dlg.SetFolder(folderItem);
+                }
+            }
+            uint readBack = 0;
+            dlg.GetOptions(out readBack);
+            return ((readBack & 0x00000020u) != 0);
+        }
+        finally {
+            if (folderItem != null) Marshal.FinalReleaseComObject(folderItem);
+            if (dlg != null) Marshal.FinalReleaseComObject(dlg);
+        }
+    }
+
+    public static string PickFolder(IntPtr ownerHwnd, string title, string initialDirectory) {
+        IFileOpenDialog dlg = (IFileOpenDialog)new FileOpenDialogCom();
+        IShellItem folderItem = null;
+        IShellItem resultItem = null;
+        try {
+            uint options;
+            dlg.GetOptions(out options);
+            dlg.SetOptions(options | 0x00000020u | 0x00000040u | 0x00000800u | 0x00000008u);
+            if (!string.IsNullOrEmpty(title)) {
+                dlg.SetTitle(title);
+            }
+            if (!string.IsNullOrEmpty(initialDirectory) && System.IO.Directory.Exists(initialDirectory)) {
+                Guid itemGuid = typeof(IShellItem).GUID;
+                if (SHCreateItemFromParsingName(initialDirectory, IntPtr.Zero, ref itemGuid, out folderItem) == 0 && folderItem != null) {
+                    dlg.SetFolder(folderItem);
+                }
+            }
+            int hr = dlg.Show(ownerHwnd);
+            if (hr == 0) {
+                dlg.GetResult(out resultItem);
+                if (resultItem != null) {
+                    string path;
+                    resultItem.GetDisplayName(0x80058000u, out path);
+                    return path;
+                }
+            }
+            return null;
+        }
+        finally {
+            if (resultItem != null) Marshal.FinalReleaseComObject(resultItem);
+            if (folderItem != null) Marshal.FinalReleaseComObject(folderItem);
+            if (dlg != null) Marshal.FinalReleaseComObject(dlg);
+        }
+    }
+}
+'@
+    }
+
+    $hwnd = if ($null -ne $Owner) { $Owner.Handle } else { [IntPtr]::Zero }
+    $initDir = if (-not [string]::IsNullOrWhiteSpace($InitialDirectory)) {
+        $cleanInit = $InitialDirectory.Trim().Trim('"')
+        if (Test-Path -LiteralPath $cleanInit -PathType Container) { $cleanInit } else { '' }
+    } else {
+        ''
+    }
+
+    try {
+        return [DeadlockModFolderDialog]::PickFolder($hwnd, $Title, $initDir)
+    }
+    catch {
+        $fallback = New-Object System.Windows.Forms.FolderBrowserDialog
+        try {
+            $fallback.Description = $Title
+            if ($initDir) { $fallback.SelectedPath = $initDir }
+            if ($Owner) {
+                if ($fallback.ShowDialog($Owner) -eq [System.Windows.Forms.DialogResult]::OK) {
+                    return $fallback.SelectedPath
+                }
+            }
+            elseif ($fallback.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+                return $fallback.SelectedPath
+            }
+            return $null
+        }
+        finally {
+            $fallback.Dispose()
+        }
+    }
+}
+
+function Get-GeneratedIconsDir {
+    param([string]$DataDir = '')
+    return (Join-Path (Get-ToolDataDir -DataDir $DataDir) 'icons')
+}
+
+function Get-GeneratedIconPath {
+    param(
+        [Parameter(Mandatory = $true)][string]$ProfileId,
+        [string]$DataDir = ''
+    )
+    return (Join-Path (Get-GeneratedIconsDir -DataDir $DataDir) ("$ProfileId.ico"))
+}
+
+function Remove-GeneratedIconForProfile {
+    param(
+        [Parameter(Mandatory = $true)][string]$ProfileId,
+        [string]$DataDir = ''
+    )
+    $icoPath = Get-GeneratedIconPath -ProfileId $ProfileId -DataDir $DataDir
+    if (Test-Path -LiteralPath $icoPath -PathType Leaf) {
+        Remove-Item -LiteralPath $icoPath -Force
+    }
+}
+
+function Apply-ImageExifOrientation {
+    param([Parameter(Mandatory = $true)][System.Drawing.Image]$Image)
+    $orientationId = 0x0112
+    if ($Image.PropertyIdList -notcontains $orientationId) { return }
+    $prop = $Image.GetPropertyItem($orientationId)
+    if ($null -eq $prop -or $null -eq $prop.Value -or $prop.Value.Length -lt 2) { return }
+    $val = [BitConverter]::ToUInt16($prop.Value, 0)
+    $flip = switch ($val) {
+        2 { [System.Drawing.RotateFlipType]::RotateNoneFlipX }
+        3 { [System.Drawing.RotateFlipType]::Rotate180FlipNone }
+        4 { [System.Drawing.RotateFlipType]::Rotate180FlipX }
+        5 { [System.Drawing.RotateFlipType]::Rotate90FlipX }
+        6 { [System.Drawing.RotateFlipType]::Rotate90FlipNone }
+        7 { [System.Drawing.RotateFlipType]::Rotate270FlipX }
+        8 { [System.Drawing.RotateFlipType]::Rotate270FlipNone }
+        default { [System.Drawing.RotateFlipType]::RotateNoneFlipNone }
+    }
+    if ($flip -ne [System.Drawing.RotateFlipType]::RotateNoneFlipNone) {
+        $Image.RotateFlip($flip)
+    }
+}
+
+function Convert-BitmapToIcoDibBytes {
+    param([Parameter(Mandatory = $true)][System.Drawing.Bitmap]$Bitmap)
+    $w = $Bitmap.Width
+    $h = $Bitmap.Height
+    $rect = New-Object System.Drawing.Rectangle(0, 0, $w, $h)
+    $bmpData = $Bitmap.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $pixelBytes = New-Object byte[] ($w * $h * 4)
+    try {
+        [Runtime.InteropServices.Marshal]::Copy($bmpData.Scan0, $pixelBytes, 0, $pixelBytes.Length)
+    }
+    finally {
+        $Bitmap.UnlockBits($bmpData)
+    }
+
+    $andStride = [int]([Math]::Floor(($w + 31) / 32) * 4)
+    $andMask = New-Object byte[] ($andStride * $h)
+
+    $ms = New-Object System.IO.MemoryStream
+    $bw = New-Object System.IO.BinaryWriter($ms)
+    try {
+        # BITMAPINFOHEADER (40 bytes); biHeight is 2 * h for XOR + AND masks
+        $bw.Write([uint32]40)
+        $bw.Write([int32]$w)
+        $bw.Write([int32]($h * 2))
+        $bw.Write([uint16]1)
+        $bw.Write([uint16]32)
+        $bw.Write([uint32]0)
+        $bw.Write([uint32]($w * $h * 4))
+        $bw.Write([int32]0)
+        $bw.Write([int32]0)
+        $bw.Write([uint32]0)
+        $bw.Write([uint32]0)
+
+        # Write pixel rows bottom-up and populate 1bpp transparency mask
+        $rowByteWidth = $w * 4
+        for ($y = $h - 1; $y -ge 0; $y--) {
+            $srcRowOffset = $y * $rowByteWidth
+            $bw.Write($pixelBytes, $srcRowOffset, $rowByteWidth)
+            $dstAndRowOffset = ($h - 1 - $y) * $andStride
+            for ($x = 0; $x -lt $w; $x++) {
+                $alpha = $pixelBytes[$srcRowOffset + ($x * 4) + 3]
+                if ($alpha -lt 128) {
+                    $byteIdx = $dstAndRowOffset + [int][Math]::Floor($x / 8)
+                    $bitMask = [byte](0x80 -shr ($x % 8))
+                    $andMask[$byteIdx] = [byte]($andMask[$byteIdx] -bor $bitMask)
+                }
+            }
+        }
+        $bw.Write($andMask)
+        $bw.Flush()
+        return ,$ms.ToArray()
+    }
+    finally {
+        $bw.Dispose()
+        $ms.Dispose()
+    }
+}
+
+function Convert-ImageToMultiSizeIcon {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourceImagePath,
+        [Parameter(Mandatory = $true)][string]$OutputIconPath
+    )
+
+    Add-Type -AssemblyName System.Drawing
+
+    $srcBytes = [IO.File]::ReadAllBytes($SourceImagePath)
+    $srcMs = New-Object System.IO.MemoryStream(, $srcBytes)
+    $srcImg = [System.Drawing.Image]::FromStream($srcMs)
+    $sizes = @(16, 24, 32, 48, 256)
+    $entries = New-Object System.Collections.Generic.List[psobject]
+
+    try {
+        Apply-ImageExifOrientation -Image $srcImg
+        $srcW = [double]$srcImg.Width
+        $srcH = [double]$srcImg.Height
+        if ($srcW -le 0 -or $srcH -le 0) {
+            throw 'Image has invalid dimensions.'
+        }
+
+        foreach ($sz in $sizes) {
+            $bmp = New-Object System.Drawing.Bitmap($sz, $sz, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $imgAttr = New-Object System.Drawing.Imaging.ImageAttributes
+            try {
+                $imgAttr.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
+                $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+                $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+                $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+                $g.Clear([System.Drawing.Color]::Transparent)
+
+                # Fit inside square canvas without stretching non-square images
+                $scale = [Math]::Min($sz / $srcW, $sz / $srcH)
+                $drawW = [Math]::Max(1, [int][Math]::Round($srcW * $scale))
+                $drawH = [Math]::Max(1, [int][Math]::Round($srcH * $scale))
+                $posX = [int][Math]::Floor(($sz - $drawW) / 2.0)
+                $posY = [int][Math]::Floor(($sz - $drawH) / 2.0)
+
+                $destRect = New-Object System.Drawing.Rectangle($posX, $posY, $drawW, $drawH)
+                $g.DrawImage($srcImg, $destRect, 0, 0, $srcImg.Width, $srcImg.Height, [System.Drawing.GraphicsUnit]::Pixel, $imgAttr)
+            }
+            finally {
+                $imgAttr.Dispose()
+                $g.Dispose()
+            }
+
+            try {
+                if ($sz -ge 256) {
+                    $pngMs = New-Object System.IO.MemoryStream
+                    try {
+                        $bmp.Save($pngMs, [System.Drawing.Imaging.ImageFormat]::Png)
+                        $payload = $pngMs.ToArray()
+                    }
+                    finally {
+                        $pngMs.Dispose()
+                    }
+                }
+                else {
+                    [byte[]]$payload = Convert-BitmapToIcoDibBytes -Bitmap $bmp
+                }
+                [void]$entries.Add([pscustomobject]@{
+                    Size = $sz
+                    Data = $payload
+                })
+            }
+            finally {
+                $bmp.Dispose()
+            }
+        }
+    }
+    finally {
+        $srcImg.Dispose()
+        $srcMs.Dispose()
+    }
+
+    $outParent = Split-Path -Parent $OutputIconPath
+    if ($outParent) { Ensure-Directory -Path $outParent }
+
+    $icoMs = New-Object System.IO.MemoryStream
+    $bw = New-Object System.IO.BinaryWriter($icoMs)
+    try {
+        $bw.Write([uint16]0)
+        $bw.Write([uint16]1)
+        $bw.Write([uint16]$entries.Count)
+
+        $offset = [uint32](6 + (16 * $entries.Count))
+        foreach ($entry in $entries) {
+            $dimByte = if ($entry.Size -ge 256) { [byte]0 } else { [byte]$entry.Size }
+            $bw.Write($dimByte)
+            $bw.Write($dimByte)
+            $bw.Write([byte]0)
+            $bw.Write([byte]0)
+            $bw.Write([uint16]1)
+            $bw.Write([uint16]32)
+            $bw.Write([uint32]$entry.Data.Length)
+            $bw.Write($offset)
+            $offset += [uint32]$entry.Data.Length
+        }
+        foreach ($entry in $entries) {
+            $bw.Write([byte[]]$entry.Data)
+        }
+        $bw.Flush()
+        [IO.File]::WriteAllBytes($OutputIconPath, $icoMs.ToArray())
+    }
+    finally {
+        $bw.Dispose()
+        $icoMs.Dispose()
+    }
+
+    return $OutputIconPath
+}
+
 function New-AppDialogForm {
     param(
         [Parameter(Mandatory = $true)][string]$Text,
@@ -678,6 +1036,50 @@ function Get-OccupiedPakSlotSet {
     return ,$occupied
 }
 
+function Remove-ManagedVpksFromAddons {
+    param(
+        [Parameter(Mandatory = $true)][string]$CitadelPath,
+        [string]$DataDir = '',
+        [switch]$SkipProcessCheck,
+        [string]$Lang = ''
+    )
+
+    $effectiveLang = Get-EffectiveLanguage -Lang $Lang -DataDir $DataDir
+    if (-not $SkipProcessCheck -and (Test-DeadlockRunning)) {
+        throw (Get-AppString -Key 'ErrDeadlockRunningRestore' -Lang $effectiveLang)
+    }
+
+    $prevManaged = @(Get-ManagedFilesForCitadel -CitadelPath $CitadelPath -DataDir $DataDir)
+    if ($prevManaged.Count -eq 0) {
+        return 0
+    }
+
+    $addonsDir = Join-Path $CitadelPath 'addons'
+    $remainingPrev = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($oldName in $prevManaged) {
+        [void]$remainingPrev.Add($oldName)
+    }
+
+    $removedCount = 0
+    try {
+        foreach ($oldName in $prevManaged) {
+            $oldPath = Join-Path $addonsDir $oldName
+            if (Test-Path -LiteralPath $oldPath -PathType Leaf) {
+                Remove-Item -LiteralPath $oldPath -Force
+                $removedCount++
+            }
+            [void]$remainingPrev.Remove($oldName)
+        }
+        Set-ManagedFilesForCitadel -CitadelPath $CitadelPath -Files @() -DataDir $DataDir
+    }
+    catch {
+        Set-ManagedFilesForCitadel -CitadelPath $CitadelPath -Files @($remainingPrev) -DataDir $DataDir
+        throw
+    }
+
+    return $removedCount
+}
+
 function Sync-ModPackagesToAddons {
     param(
         [Parameter(Mandatory = $true)][string]$CitadelPath,
@@ -692,25 +1094,7 @@ function Sync-ModPackagesToAddons {
     Ensure-Directory -Path $addonsDir
 
     # 1. Remove ONLY VPK files previously managed by this tool (never touch foreign VPKs)
-    $prevManaged = @(Get-ManagedFilesForCitadel -CitadelPath $CitadelPath -DataDir $DataDir)
-    $remainingPrev = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($oldName in $prevManaged) {
-        [void]$remainingPrev.Add($oldName)
-    }
-    try {
-        foreach ($oldName in $prevManaged) {
-            $oldPath = Join-Path $addonsDir $oldName
-            if (Test-Path -LiteralPath $oldPath -PathType Leaf) {
-                Remove-Item -LiteralPath $oldPath -Force
-            }
-            [void]$remainingPrev.Remove($oldName)
-        }
-        Set-ManagedFilesForCitadel -CitadelPath $CitadelPath -Files @() -DataDir $DataDir
-    }
-    catch {
-        Set-ManagedFilesForCitadel -CitadelPath $CitadelPath -Files @($remainingPrev) -DataDir $DataDir
-        throw
-    }
+    [void](Remove-ManagedVpksFromAddons -CitadelPath $CitadelPath -DataDir $DataDir -SkipProcessCheck -Lang $effectiveLang)
 
     # 2. Identify remaining (foreign/user) VPKs and their occupied pakNN slots
     $foreignFiles = @(Get-ForeignVpkFiles -CitadelPath $CitadelPath -DataDir $DataDir)
@@ -1092,7 +1476,6 @@ function Install-ModShortcut {
         [AllowEmptyString()][string]$MapName = '',
         [bool]$LoadMapTwice = $false,
         [bool]$SvCheats = $false,
-        [bool]$CreateShortcut = $true,
         [string[]]$AcknowledgedForeignVpks = @(),
         [string]$DataDir = '',
         [string]$Lang = '',
@@ -1135,51 +1518,68 @@ function Install-ModShortcut {
         $ShortcutFolder.Trim().Trim('"')
     }
 
-    $shortcutPath = if ($CreateShortcut) {
-        Join-Path $resolvedFolder ($cleanName + '.lnk')
-    } else {
-        ''
-    }
+    $shortcutPath = Join-Path $resolvedFolder ($cleanName + '.lnk')
+    $profileId = Get-ProfileIdFromName -Name $cleanName
 
     $iconLoc = ''
-    if (-not [string]::IsNullOrWhiteSpace($CustomIconPath)) {
-        $cleanIcon = $CustomIconPath.Trim().Trim('"')
-        if (-not (Test-Path -LiteralPath $cleanIcon -PathType Leaf)) {
-            throw (Get-AppString -Key 'ErrCustomIconNotFound' -Lang $effectiveLang -FormatArgs @($cleanIcon))
+    $generatedIconPath = ''
+    $cleanIconInput = if ($CustomIconPath) { $CustomIconPath.Trim().Trim('"') } else { '' }
+    if (-not [string]::IsNullOrWhiteSpace($cleanIconInput)) {
+        if (-not (Test-Path -LiteralPath $cleanIconInput -PathType Leaf)) {
+            throw (Get-AppString -Key 'ErrCustomIconNotFound' -Lang $effectiveLang -FormatArgs @($cleanIconInput))
         }
-        $iconLoc = "$cleanIcon,0"
+        $iconExt = [IO.Path]::GetExtension($cleanIconInput).ToLowerInvariant()
+        if ($iconExt -in @('.ico', '.exe')) {
+            Remove-GeneratedIconForProfile -ProfileId $profileId -DataDir $DataDir
+            $iconLoc = "$cleanIconInput,0"
+        }
+        elseif ($iconExt -in @('.jpg', '.jpeg', '.png', '.bmp')) {
+            $generatedIconPath = Get-GeneratedIconPath -ProfileId $profileId -DataDir $DataDir
+            try {
+                [void](Convert-ImageToMultiSizeIcon -SourceImagePath $cleanIconInput -OutputIconPath $generatedIconPath)
+            }
+            catch {
+                throw (Get-AppString -Key 'ErrCustomIconInvalid' -Lang $effectiveLang -FormatArgs @($cleanIconInput))
+            }
+            $iconLoc = "$generatedIconPath,0"
+        }
+        else {
+            throw (Get-AppString -Key 'ErrCustomIconUnsupported' -Lang $effectiveLang -FormatArgs @($iconExt))
+        }
     }
     else {
+        Remove-GeneratedIconForProfile -ProfileId $profileId -DataDir $DataDir
         $dlExe = Get-DeadlockExePath -CitadelPath $citadelPath
         if ($dlExe) {
             $iconLoc = "$dlExe,0"
         }
     }
 
-    $profileId = Get-ProfileIdFromName -Name $cleanName
+    # Clean any leftover managed VPKs in addons\ (each shortcut loads its VPKs on launch and removes them on exit)
+    [void](Remove-ManagedVpksFromAddons -CitadelPath $citadelPath -DataDir $DataDir -SkipProcessCheck:$SkipProcessCheck -Lang $effectiveLang)
 
-    # Sync mods into addons\ without touching foreign VPKs
-    $syncResult = Sync-ModPackagesToAddons -CitadelPath $citadelPath -SourceModsDir $SourceModsDir -DataDir $DataDir -Lang $effectiveLang
+    $packages = @(if (-not [string]::IsNullOrWhiteSpace($SourceModsDir)) {
+        Get-SourceModPackages -SourceDir $SourceModsDir
+    })
+    $foreignFiles = @(Get-ForeignVpkFiles -CitadelPath $citadelPath -DataDir $DataDir)
 
     $toolRoot = Get-ToolRoot
     $launchScript = Join-Path $PSScriptRoot 'Launch.ps1'
 
-    if ($CreateShortcut) {
-        $shortcutDesc = Get-AppString -Key 'ShortcutDescNamed' -Lang $effectiveLang -FormatArgs @($cleanName)
-        [void](New-ModShortcutFile `
-            -ShortcutPath $shortcutPath `
-            -LaunchScriptPath $launchScript `
-            -ProfileId $profileId `
-            -WorkingDir $toolRoot `
-            -IconLocation $iconLoc `
-            -Description $shortcutDesc `
-            -DataDir $DataDir `
-            -Lang $effectiveLang)
-    }
+    $shortcutDesc = Get-AppString -Key 'ShortcutDescNamed' -Lang $effectiveLang -FormatArgs @($cleanName)
+    [void](New-ModShortcutFile `
+        -ShortcutPath $shortcutPath `
+        -LaunchScriptPath $launchScript `
+        -ProfileId $profileId `
+        -WorkingDir $toolRoot `
+        -IconLocation $iconLoc `
+        -Description $shortcutDesc `
+        -DataDir $DataDir `
+        -Lang $effectiveLang)
 
     $ackList = @($AcknowledgedForeignVpks)
-    if ($ackList.Count -eq 0 -and $syncResult.ForeignVpks.Count -gt 0) {
-        $ackList = @($syncResult.ForeignVpks)
+    if ($ackList.Count -eq 0 -and $foreignFiles.Count -gt 0) {
+        $ackList = @($foreignFiles)
     }
 
     $existingProfile = Get-ProfileById -ProfileId $profileId -DataDir $DataDir
@@ -1199,7 +1599,7 @@ function Install-ModShortcut {
             [void]$trackedShortcutPaths.Add($prevSinglePath)
         }
     }
-    if ($CreateShortcut -and -not [string]::IsNullOrWhiteSpace($shortcutPath) -and $seenShortcutPaths.Add($shortcutPath)) {
+    if (-not [string]::IsNullOrWhiteSpace($shortcutPath) -and $seenShortcutPaths.Add($shortcutPath)) {
         [void]$trackedShortcutPaths.Add($shortcutPath)
     }
 
@@ -1210,7 +1610,8 @@ function Install-ModShortcut {
         ShortcutPaths           = @($trackedShortcutPaths)
         CitadelPath             = $citadelPath
         SourceModsPath          = $SourceModsDir
-        CustomIconPath          = $CustomIconPath
+        CustomIconPath          = $cleanIconInput
+        GeneratedIconPath       = $generatedIconPath
         MapName                 = $cleanMap
         LoadMapTwice            = [bool]($LoadMapTwice -and -not [string]::IsNullOrWhiteSpace($cleanMap))
         SvCheats                = [bool]$SvCheats
@@ -1221,8 +1622,10 @@ function Install-ModShortcut {
 
     return [pscustomobject]@{
         Profile        = $profile
-        SyncResult     = $syncResult
+        PackageCount   = $packages.Count
+        ForeignVpks    = $foreignFiles
         ShortcutPath   = $shortcutPath
+        IconLocation   = $iconLoc
     }
 }
 
@@ -1253,8 +1656,11 @@ function Uninstall-AllManaged {
 
     $profiles = @(Get-SavedProfiles -DataDir $DataDir)
     foreach ($p in $profiles) {
-        if ($p.CitadelPath) {
-            [void]$citadelTargets.Add($p.CitadelPath)
+        $pCitadel = Get-SafePropValue -Object $p -Name 'CitadelPath'
+        if (-not [string]::IsNullOrWhiteSpace($pCitadel)) {
+            $resolvedProfileCitadel = Resolve-DeadlockCitadelPath -InputPath $pCitadel
+            if ($resolvedProfileCitadel) { [void]$citadelTargets.Add($resolvedProfileCitadel) }
+            elseif (Test-Path -LiteralPath $pCitadel -PathType Container) { [void]$citadelTargets.Add($pCitadel) }
         }
     }
 
@@ -1272,16 +1678,7 @@ function Uninstall-AllManaged {
             [void]$unmanagedAddonsWarnings.Add($cPath)
         }
 
-        $addonsDir = Join-Path $cPath 'addons'
-        $managedFiles = @(Get-ManagedFilesForCitadel -CitadelPath $cPath -DataDir $DataDir)
-        foreach ($mf in $managedFiles) {
-            $fp = Join-Path $addonsDir $mf
-            if (Test-Path -LiteralPath $fp -PathType Leaf) {
-                Remove-Item -LiteralPath $fp -Force
-                $removedVpkCount++
-            }
-        }
-        Set-ManagedFilesForCitadel -CitadelPath $cPath -Files @() -DataDir $DataDir
+        $removedVpkCount += (Remove-ManagedVpksFromAddons -CitadelPath $cPath -DataDir $DataDir -SkipProcessCheck:$SkipProcessCheck -Lang $effectiveLang)
 
         foreach ($fv in (Get-ForeignVpkFiles -CitadelPath $cPath -DataDir $DataDir)) {
             [void]$remainingForeignVpks.Add($fv)
@@ -1308,9 +1705,26 @@ function Uninstall-AllManaged {
                 $removedShortcuts++
             }
         }
-        $pFile = Get-ProfileFilePath -ProfileId $p.ProfileId -DataDir $DataDir
-        if (Test-Path -LiteralPath $pFile -PathType Leaf) {
-            Remove-Item -LiteralPath $pFile -Force
+
+        $pGenIcon = Get-SafePropValue -Object $p -Name 'GeneratedIconPath'
+        if (-not [string]::IsNullOrWhiteSpace($pGenIcon) -and (Test-Path -LiteralPath $pGenIcon -PathType Leaf)) {
+            Remove-Item -LiteralPath $pGenIcon -Force
+        }
+        $profId = Get-SafePropValue -Object $p -Name 'ProfileId'
+        if (-not [string]::IsNullOrWhiteSpace($profId)) {
+            Remove-GeneratedIconForProfile -ProfileId $profId -DataDir $DataDir
+            $pFile = Get-ProfileFilePath -ProfileId $profId -DataDir $DataDir
+            if (Test-Path -LiteralPath $pFile -PathType Leaf) {
+                Remove-Item -LiteralPath $pFile -Force
+            }
+        }
+    }
+
+    $iconsDir = Get-GeneratedIconsDir -DataDir $DataDir
+    if (Test-Path -LiteralPath $iconsDir -PathType Container) {
+        Get-ChildItem -LiteralPath $iconsDir -Filter '*.ico' -File | Remove-Item -Force
+        if (@(Get-ChildItem -LiteralPath $iconsDir -Force).Count -eq 0) {
+            Remove-Item -LiteralPath $iconsDir -Force
         }
     }
 

@@ -234,14 +234,13 @@ function New-DeadlockModShortcutForm {
     $lblModsStatus.AutoSize = $false
     $grpMods.Controls.Add($lblModsStatus)
 
-    $chkCreateShortcut = New-Object System.Windows.Forms.CheckBox
-    $chkCreateShortcut.Name = 'chkCreateShortcut'
-    $chkCreateShortcut.Font = $fontRegular
-    $chkCreateShortcut.Checked = $true
-    $chkCreateShortcut.Location = New-Object System.Drawing.Point(14, 102)
-    $chkCreateShortcut.Size = New-Object System.Drawing.Size(640, 22)
-    $chkCreateShortcut.AutoSize = $false
-    $grpMods.Controls.Add($chkCreateShortcut)
+    $lblShortcutFolder = New-Object System.Windows.Forms.Label
+    $lblShortcutFolder.Name = 'lblShortcutFolder'
+    $lblShortcutFolder.Font = $fontRegular
+    $lblShortcutFolder.Location = New-Object System.Drawing.Point(14, 102)
+    $lblShortcutFolder.Size = New-Object System.Drawing.Size(640, 20)
+    $lblShortcutFolder.AutoSize = $false
+    $grpMods.Controls.Add($lblShortcutFolder)
 
     $txtShortcutFolder = New-Object System.Windows.Forms.TextBox
     $txtShortcutFolder.Name = 'txtShortcutFolder'
@@ -280,7 +279,7 @@ function New-DeadlockModShortcutForm {
     $lblIconPath.Name = 'lblIconPath'
     $lblIconPath.Font = $fontRegular
     $lblIconPath.Location = New-Object System.Drawing.Point(288, 162)
-    $lblIconPath.Size = New-Object System.Drawing.Size(246, 20)
+    $lblIconPath.Size = New-Object System.Drawing.Size(366, 18)
     $lblIconPath.AutoSize = $false
     $grpMods.Controls.Add($lblIconPath)
 
@@ -401,7 +400,7 @@ function New-DeadlockModShortcutForm {
         txtModsFolder      = $txtModsFolder
         btnBrowseMods      = $btnBrowseMods
         lblModsStatus      = $lblModsStatus
-        chkCreateShortcut  = $chkCreateShortcut
+        lblShortcutFolder  = $lblShortcutFolder
         txtShortcutFolder  = $txtShortcutFolder
         btnBrowseShortcut  = $btnBrowseShortcut
         lblShortcutName    = $lblShortcutName
@@ -550,7 +549,7 @@ function New-DeadlockModShortcutForm {
         $ui.grpMods.Text = Get-AppString -Key 'GrpModsTitle' -Lang $l
         $ui.lblModsFolder.Text = Get-AppString -Key 'LblModsFolder' -Lang $l
         $ui.btnBrowseMods.Text = Get-AppString -Key 'BtnBrowse' -Lang $l
-        $ui.chkCreateShortcut.Text = Get-AppString -Key 'ChkCreateShortcut' -Lang $l
+        $ui.lblShortcutFolder.Text = Get-AppString -Key 'LblShortcutFolder' -Lang $l
         $ui.btnBrowseShortcut.Text = Get-AppString -Key 'BtnBrowse' -Lang $l
         $ui.lblShortcutName.Text = Get-AppString -Key 'LblShortcutName' -Lang $l
         $ui.lblIconPath.Text = Get-AppString -Key 'LblIconPath' -Lang $l
@@ -573,7 +572,6 @@ function New-DeadlockModShortcutForm {
         $ui.ToolTip.SetToolTip($ui.btnBrowseGame, (Get-AppString -Key 'TipBrowseGame' -Lang $l))
         $ui.ToolTip.SetToolTip($ui.txtModsFolder, (Get-AppString -Key 'TipModsFolder' -Lang $l))
         $ui.ToolTip.SetToolTip($ui.btnBrowseMods, (Get-AppString -Key 'TipBrowseMods' -Lang $l))
-        $ui.ToolTip.SetToolTip($ui.chkCreateShortcut, (Get-AppString -Key 'TipCreateShortcut' -Lang $l))
         $ui.ToolTip.SetToolTip($ui.txtShortcutFolder, (Get-AppString -Key 'TipShortcutFolder' -Lang $l))
         $ui.ToolTip.SetToolTip($ui.btnBrowseShortcut, (Get-AppString -Key 'TipBrowseShortcut' -Lang $l))
         $ui.ToolTip.SetToolTip($ui.txtShortcutName, (Get-AppString -Key 'TipShortcutName' -Lang $l))
@@ -607,15 +605,6 @@ function New-DeadlockModShortcutForm {
     $txtModsFolder.Add_TextChanged($updateModsStatus)
     $txtMapName.Add_TextChanged($updateLaunchOptionState)
 
-    $chkCreateShortcut.Add_CheckedChanged({
-        $enabled = $ui.chkCreateShortcut.Checked
-        $ui.txtShortcutFolder.Enabled = $enabled
-        $ui.btnBrowseShortcut.Enabled = $enabled
-        $ui.txtShortcutName.Enabled = $enabled
-        $ui.txtIconPath.Enabled = $enabled
-        $ui.btnBrowseIcon.Enabled = $enabled
-    }.GetNewClosure())
-
     $btnAutoDetect.Add_Click({
         $l = $ui.Lang
         $found = Find-DeadlockCitadelPath
@@ -635,45 +624,49 @@ function New-DeadlockModShortcutForm {
     }.GetNewClosure())
 
     $btnBrowseGame.Add_Click({
-        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dlg.Description = Get-AppString -Key 'DlgBrowseGameDesc' -Lang $ui.Lang
-        if ($ui.txtDeadlockPath.Text -and (Test-Path -LiteralPath $ui.txtDeadlockPath.Text)) {
-            $dlg.SelectedPath = $ui.txtDeadlockPath.Text
+        $selected = Show-ModernFolderBrowserDialog `
+            -Title (Get-AppString -Key 'DlgBrowseGameDesc' -Lang $ui.Lang) `
+            -InitialDirectory $ui.txtDeadlockPath.Text `
+            -Owner $ui.Form
+        if ($selected) {
+            $resolved = Resolve-DeadlockCitadelPath -InputPath $selected
+            $ui.txtDeadlockPath.Text = if ($resolved) { $resolved } else { $selected }
         }
-        if ($dlg.ShowDialog($ui.Form) -eq [System.Windows.Forms.DialogResult]::OK) {
-            $resolved = Resolve-DeadlockCitadelPath -InputPath $dlg.SelectedPath
-            $ui.txtDeadlockPath.Text = if ($resolved) { $resolved } else { $dlg.SelectedPath }
-        }
-        $dlg.Dispose()
     }.GetNewClosure())
 
     $btnBrowseMods.Add_Click({
-        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dlg.Description = Get-AppString -Key 'DlgBrowseModsDesc' -Lang $ui.Lang
-        if ($ui.txtModsFolder.Text -and (Test-Path -LiteralPath $ui.txtModsFolder.Text)) {
-            $dlg.SelectedPath = $ui.txtModsFolder.Text
+        $selected = Show-ModernFolderBrowserDialog `
+            -Title (Get-AppString -Key 'DlgBrowseModsDesc' -Lang $ui.Lang) `
+            -InitialDirectory $ui.txtModsFolder.Text `
+            -Owner $ui.Form
+        if ($selected) {
+            $ui.txtModsFolder.Text = $selected
         }
-        if ($dlg.ShowDialog($ui.Form) -eq [System.Windows.Forms.DialogResult]::OK) {
-            $ui.txtModsFolder.Text = $dlg.SelectedPath
-        }
-        $dlg.Dispose()
     }.GetNewClosure())
 
     $btnBrowseShortcut.Add_Click({
-        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dlg.Description = Get-AppString -Key 'DlgBrowseShortcutDesc' -Lang $ui.Lang
         $desktop = [Environment]::GetFolderPath('Desktop')
-        $dlg.SelectedPath = if ($ui.txtShortcutFolder.Text -and (Test-Path -LiteralPath $ui.txtShortcutFolder.Text)) { $ui.txtShortcutFolder.Text } else { $desktop }
-        if ($dlg.ShowDialog($ui.Form) -eq [System.Windows.Forms.DialogResult]::OK) {
-            $ui.txtShortcutFolder.Text = $dlg.SelectedPath
+        $initDir = if ($ui.txtShortcutFolder.Text -and (Test-Path -LiteralPath $ui.txtShortcutFolder.Text -PathType Container)) { $ui.txtShortcutFolder.Text } else { $desktop }
+        $selected = Show-ModernFolderBrowserDialog `
+            -Title (Get-AppString -Key 'DlgBrowseShortcutDesc' -Lang $ui.Lang) `
+            -InitialDirectory $initDir `
+            -Owner $ui.Form
+        if ($selected) {
+            $ui.txtShortcutFolder.Text = $selected
         }
-        $dlg.Dispose()
     }.GetNewClosure())
 
     $btnBrowseIcon.Add_Click({
         $dlg = New-Object System.Windows.Forms.OpenFileDialog
         $dlg.Title = Get-AppString -Key 'DlgBrowseIconTitle' -Lang $ui.Lang
         $dlg.Filter = Get-AppString -Key 'DlgBrowseIconFilter' -Lang $ui.Lang
+        $cleanIcon = $ui.txtIconPath.Text.Trim().Trim('"')
+        if ($cleanIcon) {
+            $iconParent = Split-Path -Parent $cleanIcon
+            if ($iconParent -and (Test-Path -LiteralPath $iconParent -PathType Container)) {
+                $dlg.InitialDirectory = $iconParent
+            }
+        }
         if ($dlg.ShowDialog($ui.Form) -eq [System.Windows.Forms.DialogResult]::OK) {
             $ui.txtIconPath.Text = $dlg.FileName
         }
@@ -758,7 +751,6 @@ function New-DeadlockModShortcutForm {
                 -MapName $ui.txtMapName.Text `
                 -LoadMapTwice $ui.chkLoadTwice.Checked `
                 -SvCheats $ui.chkSvCheats.Checked `
-                -CreateShortcut $ui.chkCreateShortcut.Checked `
                 -AcknowledgedForeignVpks $foreign `
                 -DataDir $ui.DataDir `
                 -Lang $l
@@ -766,7 +758,7 @@ function New-DeadlockModShortcutForm {
             & $ui.UpdateGameStatus
             & $ui.UpdateModsStatus
 
-            $summary = Get-AppString -Key 'MsgInstallSuccessHeader' -Lang $l -FormatArgs @($res.SyncResult.PackageCount)
+            $summary = Get-AppString -Key 'MsgInstallSuccessHeader' -Lang $l -FormatArgs @($res.PackageCount)
             if ($res.ShortcutPath) {
                 $summary += Get-AppString -Key 'MsgInstallSuccessShortcut' -Lang $l -FormatArgs @($res.ShortcutPath)
             }

@@ -9,8 +9,8 @@ Create as many shortcuts as you like, each pointing to its own folder of `.vpk` 
 ## Focus & Design
 
 - **Double-Click & Play:** Once a shortcut is created, just double-click it to launch Deadlock with that shortcut's mod folder active, with no launcher window to keep open.
-- **Multiple Mod Shortcuts:** Create separate shortcuts with different names, icons, launch options, and source mod folders: one with all your mods, another with just a few. Each shortcut automatically swaps its own `.vpk` set into `game\citadel\addons\` on launch.
-- **Normal Deadlock Left Untouched:** Your regular Steam or desktop Deadlock icon still opens the game unmodded (if you haven't modded it yourself): `gameinfo.gi` is only patched while a modded shortcut session is running and restored automatically when Deadlock closes.
+- **Multiple Mod Shortcuts:** Create separate shortcuts with different names, icons, launch options, and source mod folders: one with all your mods, another with just a few. Each shortcut copies its own `.vpk` set into `game\citadel\addons\` on launch and removes it when Deadlock closes.
+- **Normal Deadlock Left Untouched:** Your regular Steam or desktop Deadlock icon still opens the game unmodded (if you haven't modded it yourself): `gameinfo.gi` is only patched and managed VPKs are only placed in `addons\` while a modded shortcut session is running, and both are cleaned up automatically when Deadlock closes.
 
 ## Features
 
@@ -20,12 +20,12 @@ Create as many shortcuts as you like, each pointing to its own folder of `.vpk` 
   - Scans your chosen source mods folder (including subfolders) for `.vpk` files.
   - Handles 0, 1, or multiple mods, multi-chunk VPKs (`*_dir.vpk` + `*_000.vpk`), and duplicate filenames (such as multiple mods named `pak01_dir.vpk`) by assigning sequential `pakNN_dir.vpk` slots in `game\citadel\addons\`.
   - **Protects Existing VPKs:** Never overwrites or deletes pre-existing `.vpk` files you already had in `addons\`, and asks before enabling `citadel/addons` if unmanaged VPKs are detected.
-- **Optional Shortcut Customization:** Choose destination folder (defaults to Desktop), custom shortcut name, and custom `.ico` / `.exe` icon.
+- **Optional Shortcut Customization:** Choose destination folder (defaults to Desktop), custom shortcut name, and custom `.ico`, `.exe`, or image icon (`.png`, `.jpg`, `.jpeg`, `.bmp` — automatically converted into a multi-size `.ico` without stretching).
 - **Optional Launch Controls:**
   - **Direct Map Load:** Pass `+map <map_name>` on launch.
   - **Load Map Twice (F7 Console):** Waits for the first map load in `console.log`, focuses Deadlock, opens the console with `F7`, sends `map <map_name>`, and closes the console (useful for custom maps such as Jump School without writing permanent keybinds).
   - **`+sv_cheats 1`:** Toggle for local/practice sessions.
-- **One-Click Cleanup & Repair:** The **Remove All Mods & Repair gameinfo.gi** button restores `gameinfo.gi`, removes managed VPKs and created shortcuts (shortcuts you moved or copied by hand must be deleted manually), and leaves any pre-existing user VPKs untouched.
+- **One-Click Cleanup & Repair:** The **Remove All Mods & Repair gameinfo.gi** button restores `gameinfo.gi`, removes any leftover managed VPKs and generated icons, deletes shortcuts created by this tool (shortcuts you moved or copied by hand must be deleted manually), and leaves any pre-existing user VPKs untouched.
 
 ## Requirements
 
@@ -45,9 +45,9 @@ Create as many shortcuts as you like, each pointing to its own folder of `.vpk` 
 
 ## How It Works
 
-- When you double-click a **modded shortcut**, the background script syncs that profile's source `.vpk` files into `game\citadel\addons\` as `pakNN_dir.vpk`, inserts three tagged lines (`// deadlock-mod-shortcut`) into `game\citadel\gameinfo.gi`, and starts Deadlock via Steam (`steam.exe -applaunch 1422450 ...`).
-- Deadlock locks `gameinfo.gi` while running. The background script waits until Deadlock closes, then removes the tagged lines to restore `gameinfo.gi` byte-for-byte.
-- If a power outage or a killed background script leaves `gameinfo.gi` patched, click **Remove All Mods & Repair gameinfo.gi** (this also removes the tool's mods and shortcuts), or play once from any modded shortcut: it is restored when you close the game.
+- When you double-click a **modded shortcut**, the background script copies that profile's source `.vpk` files into `game\citadel\addons\` as `pakNN_dir.vpk`, inserts three tagged lines (`// deadlock-mod-shortcut`) into `game\citadel\gameinfo.gi`, and starts Deadlock via Steam (`steam.exe -applaunch 1422450 ...`).
+- Deadlock locks `gameinfo.gi` and active `.vpk` files while running. The background script waits until Deadlock closes, then removes the tagged lines to restore `gameinfo.gi` byte-for-byte and removes the `.vpk` files it copied from `addons\` (never touching pre-existing user VPKs).
+- If a power outage or a killed background script leaves `gameinfo.gi` patched or managed VPKs in `addons\`, the next modded shortcut launch or **Remove All Mods & Repair gameinfo.gi** cleans up those leftovers automatically.
 
 ## Important Disclaimer
 

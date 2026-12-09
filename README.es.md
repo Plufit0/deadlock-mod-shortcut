@@ -9,8 +9,8 @@ Podés crear todos los accesos directos que quieras, cada uno con su propia carp
 ## Enfoque
 
 - **Doble clic y a jugar:** Creás el acceso directo una vez y después alcanza con un doble clic para abrir Deadlock con esos mods, sin pasar por otra app.
-- **Varios accesos con distintos mods:** Creá accesos separados con distinto nombre, icono, opciones de inicio y carpeta de mods: uno con todos tus mods, otro con algunos. Cada acceso sincroniza su propia carpeta de `.vpk` en `game\citadel\addons\` al abrirse.
-- **Tu icono normal de Deadlock sigue igual:** Tu icono común de Steam o del Escritorio sigue abriendo el juego normal (si no le pusiste mods vos): `gameinfo.gi` se parchea solo mientras corre el acceso con mods y se restaura al cerrarse Deadlock.
+- **Varios accesos con distintos mods:** Creá accesos separados con distinto nombre, icono, opciones de inicio y carpeta de mods: uno con todos tus mods, otro con algunos. Cada acceso copia su propia carpeta de `.vpk` en `game\citadel\addons\` al abrirse y los saca al cerrar Deadlock.
+- **Tu icono normal de Deadlock sigue igual:** Tu icono común de Steam o del Escritorio sigue abriendo el juego normal (si no le pusiste mods vos): `gameinfo.gi` se parchea y los VPK propios se copian solo mientras corre el acceso con mods, y todo se limpia al cerrarse Deadlock.
 
 ## Funciones
 
@@ -20,12 +20,12 @@ Podés crear todos los accesos directos que quieras, cada uno con su propia carp
   - Escanea la carpeta de mods elegida (incluyendo subcarpetas) buscando archivos `.vpk`.
   - Soporta 0, 1 o varios mods, paquetes multi-chunk (`*_dir.vpk` + `*_000.vpk`) y nombres repetidos (como varios mods llamados `pak01_dir.vpk`), asignándoles slots `pakNN_dir.vpk` en `game\citadel\addons\`.
   - **Cuida tus VPK previos:** Nunca pisa ni borra archivos `.vpk` que ya tuvieras en `addons\`, y te avisa antes de habilitar `citadel/addons` si detecta VPK previos.
-- **Personalización opcional:** Carpeta donde guardar el acceso directo (si queda vacía va al Escritorio), nombre propio e icono `.ico` / `.exe`.
+- **Personalización opcional:** Carpeta donde guardar el acceso directo (si queda vacía va al Escritorio), nombre propio e icono `.ico`, `.exe` o imagen (`.png`, `.jpg`, `.jpeg`, `.bmp` — se convierte sola en `.ico` multitamaño sin deformarse).
 - **Opciones de inicio:**
   - **Mapa directo:** Pasa `+map <nombre_del_mapa>` al iniciar.
   - **Cargar mapa dos veces (consola F7):** Espera la primera carga en `console.log`, enfoca Deadlock, abre la consola con `F7`, escribe `map <nombre_del_mapa>` y cierra la consola (ideal para mapas como Jump School sin guardar binds permanentes).
   - **`+sv_cheats 1`:** Casilla para sesiones locales o de práctica.
-- **Limpieza y reparación en un clic:** El botón **Quitar mods y reparar gameinfo.gi** restaura `gameinfo.gi`, borra los VPK y accesos creados por esta herramienta (los accesos que moviste o copiaste a mano se borran a mano), y deja intactos los VPK previos que ya tenías.
+- **Limpieza y reparación en un clic:** El botón **Quitar mods y reparar gameinfo.gi** restaura `gameinfo.gi`, borra restos de VPK propios, iconos generados y accesos creados por esta herramienta (los accesos que moviste o copiaste a mano se borran a mano), y deja intactos los VPK previos que ya tenías.
 
 ## Requisitos
 
@@ -45,9 +45,9 @@ Podés crear todos los accesos directos que quieras, cada uno con su propia carp
 
 ## Cómo funciona por dentro
 
-- Cuando abrís un **acceso directo con mods**, el script en segundo plano sincroniza los `.vpk` de ese perfil en `game\citadel\addons\` como `pakNN_dir.vpk`, inserta tres líneas marcadas (`// deadlock-mod-shortcut`) en `game\citadel\gameinfo.gi` y abre Deadlock mediante Steam (`steam.exe -applaunch 1422450 ...`).
-- Deadlock bloquea `gameinfo.gi` mientras está abierto. El script espera a que cierres Deadlock y recién ahí quita las líneas marcadas para dejar `gameinfo.gi` idéntico byte a byte.
-- Si un corte de luz o el cierre del script en segundo plano deja `gameinfo.gi` parcheado, usá **Quitar mods y reparar gameinfo.gi** (también borra los mods y accesos de la herramienta), o jugá una vez desde cualquier acceso con mods: se repara al cerrar el juego.
+- Cuando abrís un **acceso directo con mods**, el script en segundo plano copia los `.vpk` de ese perfil en `game\citadel\addons\` como `pakNN_dir.vpk`, inserta tres líneas marcadas (`// deadlock-mod-shortcut`) en `game\citadel\gameinfo.gi` y abre Deadlock mediante Steam (`steam.exe -applaunch 1422450 ...`).
+- Deadlock bloquea `gameinfo.gi` y los `.vpk` activos mientras está abierto. El script espera a que cierres Deadlock, quita las líneas marcadas para dejar `gameinfo.gi` idéntico byte a byte y borra de `addons\` únicamente los `.vpk` que copió (sin tocar VPK previos tuyos).
+- Si un corte de luz o el cierre del script en segundo plano deja `gameinfo.gi` parcheado o VPK propios en `addons\`, la próxima vez que abras cualquier acceso con mods o uses **Quitar mods y reparar gameinfo.gi** se limpian esos restos automáticamente.
 
 ## Aviso importante
 
